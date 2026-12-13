@@ -4,6 +4,7 @@ const SUBJ = ['國文', '英語', '數學', '生物', '社會', '地理', '歷�
 const CN = ['', '一', '二', '三', '四'];
 const LS_CFG = 'gs-cfg', LS_CACHE = 'gs-cache-v1', LS_STU = 'gs-student';
 const STUDENTS = ['威橙', '威澈'];
+const GRADE = { 威橙: '國一', 威澈: '小五' };
 const $ = s => document.querySelector(s);
 const state = { cfg: JSON.parse(localStorage.getItem(LS_CFG) || '{}'), student: localStorage.getItem(LS_STU) || '威橙', data: null, sel: null, page: 'score' };
 const cacheKey = () => LS_CACHE + ':' + state.student;
@@ -59,7 +60,7 @@ function exams() {
       e.me = sc.find(r => r['類型'] && r['類型'] !== '班平均') || {};
       e.avg = sc.find(r => r['類型'] === '班平均') || {};
       e.rank = (state.data.ranks || []).find(r => r['學期'] === e.sem && +r['次別'] === e.n) || {};
-      e.label = `${e.sem}${CN[e.n] || e.n}段`;
+      e.label = `${GRADE[state.student] || ''} ${e.sem}${CN[e.n] || e.n}段`.trim();
       return e;
     });
 }
@@ -108,7 +109,7 @@ function subjectCard(e) {
     if (a == null && b == null) return '';
     const d = a != null && b != null ? a - b : null;
     const sub = ['地理', '歷史', '公民'].includes(s);
-    return `<tr><td class="k">${sub ? '　' : ''}${s}</td><td><b>${f1(a)}</b></td><td>${f1(b)}</td>
+    return `<tr><td class="k">${sub ? '　　・' : ''}${s}</td><td><b>${f1(a)}</b></td><td>${f1(b)}</td>
       <td class="${d == null ? '' : d >= 0 ? 'up' : 'down'}">${d == null ? '' : (d >= 0 ? '+' : '−') + f1(Math.abs(d))}</td></tr>`;
   }).join('');
   return `<div class="card"><h2>各科成績</h2><table>
@@ -317,17 +318,15 @@ function shrink(file) {
 $('#bRefresh').onclick = () => refresh();
 $('#bSettings').onclick = openSettings;
 $('#bUpload').onclick = openUpload;
-function switchStudent() {
-  const i = STUDENTS.indexOf(state.student);
-  state.student = STUDENTS[(i + 1) % STUDENTS.length];
+function switchStudent(name) {
+  state.student = name;
   localStorage.setItem(LS_STU, state.student);
   state.data = null; state.sel = null;
   try { state.data = JSON.parse(localStorage.getItem(cacheKey())); } catch (e) { state.data = null; }
-  $('#bStudent').textContent = state.student + ' ⇄';
   render(); refresh(true);
 }
-$('#bStudent').onclick = switchStudent;
-$('#bStudent').textContent = state.student + ' ⇄';
+$('#bStudent').value = state.student;
+$('#bStudent').onchange = () => switchStudent($('#bStudent').value);
 $('#tScore').onclick = () => setPage('score');
 $('#tRank').onclick = () => setPage('rank');
 render();
