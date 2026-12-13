@@ -4,7 +4,12 @@ const SUBJ = ['國文', '英語', '數學', '生物', '社會', '地理', '歷�
 const CN = ['', '一', '二', '三', '四'];
 const LS_CFG = 'gs-cfg', LS_CACHE = 'gs-cache-v1';
 const $ = s => document.querySelector(s);
-const state = { cfg: JSON.parse(localStorage.getItem(LS_CFG) || '{}'), data: null, sel: null };
+const state = { cfg: JSON.parse(localStorage.getItem(LS_CFG) || '{}'), data: null, sel: null, page: 'score' };
+function setPage(p) {
+  state.page = p;
+  $('#tScore').classList.toggle('on', p === 'score'); $('#tRank').classList.toggle('on', p === 'rank');
+  render(); scrollTo(0, 0);
+}
 try { state.data = JSON.parse(localStorage.getItem(LS_CACHE)); } catch (e) { /* 沒快取 */ }
 
 async function api(body) {
@@ -63,13 +68,13 @@ function render() {
   if (!state.data) { m.innerHTML = '<p class="muted">載入中…</p>'; return; }
   const ex = exams();
   if (!ex.length) { m.innerHTML = '<div class="card">還沒有成績，按下方「拍照上傳」開始。</div>' + photosCard(); bindRetry(m); return; }
+  if (state.page === 'rank') { m.innerHTML = rankPage(ex); bindTips(m); return; }
   const cur = ex.find(e => e.label === state.sel) || ex[ex.length - 1];
   state.sel = cur.label;
   m.innerHTML = `
     <div class="seg">${ex.map(e => `<button data-sel="${esc(e.label)}" class="${e === cur ? 'on' : ''}">${esc(e.label)}</button>`).join('')}</div>
     ${heroCard(cur)}
     ${subjectCard(cur)}
-    ${ex.length > 1 ? trendCard(ex) : ''}
     ${photosCard()}
     <p class="muted" style="text-align:center">${state.data.sheetUrl ? `<a href="${esc(state.data.sheetUrl)}" style="color:var(--text2)">開啟試算表</a>` : ''}</p>`;
   m.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => { state.sel = b.dataset.sel; render(); });
@@ -82,16 +87,16 @@ function heroCard(e) {
   const me = pos(e.rank['總平均']) ?? num(e.me['總平均']);
   const avg = pos(e.rank['班平均總平均']) ?? num(e.avg['總平均']);
   const diff = me != null && avg != null ? me - avg : null;
-  const school = num(e.rank['全校排名']);
-  const lo = num(e.rank['全校估計最前']), hi = num(e.rank['全校估計最後']), tot = num(e.rank['全校人數']);
-  let sch = '<span class="muted">未公布</span>', schL = '全校排名';
-  if (school) sch = school + (tot ? `<span class="muted">／${tot}</span>` : '');
-  else if (lo && hi) { sch = `${lo}～${hi}`; schL = `全校（推估${tot ? '，共 ' + tot + ' 人' : ''}）`; }
+  const sr = schoolRange(e);
+  const school = sr && sr.exact;
+  const lo = sr && sr.lo;
+  let sch = '<span class="muted" style="font-size:16px">待上傳分布</span>', schL = '全校排名';
+  if (sr) { sch = sr.exact ? String(sr.lo) : `${sr.lo}～${sr.hi}`; schL = sr.tot ? `全校前 ${pctText(sr)}` : '全校排名'; }
   return `<div class="card"><div class="hero">
     <div><div class="n">${f1(me)}</div><div class="l">總平均</div>
       <div class="l">班平均 ${f1(avg)} ${diff != null ? `<b class="${diff >= 0 ? 'up' : 'down'}">${diff >= 0 ? '▲' : '▼'}${f1(Math.abs(diff))}</b>` : ''}</div></div>
     <div><div class="n">${num(e.rank['班排名']) ?? '–'}</div><div class="l">班排名</div></div>
-    <div><div class="n" style="font-size:${lo && !school ? 22 : 30}px">${sch}</div><div class="l">${schL}</div></div>
+    <div><div class="n" style="font-size:${lo && !school ? 22 : 30}px;white-space:nowrap">${sch}</div><div class="l">${schL}</div></div>
   </div>${e.rank['備註'] ? `<p class="muted">${esc(e.rank['備註'])}</p>` : ''}</div>`;
 }
 
@@ -134,19 +139,61 @@ function lineChart(labels, series, opt = {}) {
   return `<svg viewBox="0 0 ${W} ${H}" role="img">${g}</svg>`;
 }
 
-function trendCard(ex) {
+// 全校名次：學校只給分布，所以通常是區間（最前～最後）
+function schoolRange(e) {
+  const exact = num(e.rank['全校排名']), tot = num(e.rank['全校人數']);
+  if (exact) return { lo: exact, hi: exact, tot, exact: true };
+  const lo = pos(e.rank['全校估計最前']), hi = pos(e.rank['全校估計最後']);
+  return lo && hi ? { lo, hi, tot } : null;
+}
+const pct = (v, tot) => v / tot * 100;
+function pctText(r) {
+  const a = Math.round(pct(r.lo, r.tot)), b = Math.round(pct(r.hi, r.tot));
+  return a === b ? a + '%' : `${a}～${b}%`;
+}
+
+// 全校名次區間圖：縱軸是「全校前幾 %」，越上面越好；每次段考畫一條區間＋中點
+function rangeChart(labels, rs) {
+  const W = 340, H = 190, L = 40, R = 16, T = 14, B = 26;
+  const vals = rs.filter(Boolean).flatMap(r => [pct(r.lo, r.tot), pct(r.hi, r.tot)]);
+  if (!vals.length) return '<p class="muted">還沒有資料，上傳全校成績分布後會出現</p>';
+  let lo = Math.max(0, Math.min(...vals) - 5), hi = Math.min(100, Math.max(...vals) + 5);
+  const x = i => labels.length === 1 ? (L + W - R) / 2 : L + 20 + i * (W - L - R - 40) / (labels.length - 1);
+  const y = v => T + (v - lo) / (hi - lo) * (H - T - B);
+  let g = [lo, (lo + hi) / 2, hi].map(t => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="#333"/><text x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${Math.round(t)}%</text>`).join('');
+  g += labels.map((l, i) => `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${esc(l)}</text>`).join('');
+  const mids = [];
+  rs.forEach((r, i) => {
+    if (!r) return;
+    const a = y(pct(r.lo, r.tot)), b = y(pct(r.hi, r.tot)), m = (a + b) / 2;
+    mids.push([x(i), m]);
+    g += `<rect x="${x(i) - 6}" y="${a}" width="12" height="${Math.max(b - a, 3)}" rx="4" fill="var(--me)" opacity=".35"/>
+      <circle cx="${x(i)}" cy="${m}" r="4.5" fill="var(--me)" stroke="#202020" stroke-width="2"/>
+      <text class="lbl" x="${x(i) + 12}" y="${m + 4}">前${pctText(r)}</text>
+      <rect x="${x(i) - 18}" y="${Math.min(a, m - 16)}" width="36" height="${Math.max(b - a, 32)}" fill="transparent"
+        data-tip="${esc(labels[i] + '：全校 ' + (r.exact ? r.lo : r.lo + '～' + r.hi) + ' 名／' + r.tot + ' 人')}"/>`;
+  });
+  if (mids.length > 1) g = `<polyline fill="none" stroke="var(--me)" stroke-width="2" stroke-dasharray="4 4" points="${mids.map(p => p.join(',')).join(' ')}"/>` + g;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img">${g}</svg>`;
+}
+
+function rankPage(ex) {
   const labels = ex.map(e => e.sem.slice(-1) + (CN[e.n] || e.n));
-  const me = ex.map(e => pos(e.rank['總平均']) ?? num(e.me['總平均']));
-  const avg = ex.map(e => pos(e.rank['班平均總平均']) ?? num(e.avg['總平均']));
   const cr = ex.map(e => num(e.rank['班排名']));
-  const sr = ex.map(e => num(e.rank['全校排名']));
-  return `<div class="card"><h2>總平均走勢</h2>
-    <div class="legend"><span><i style="background:var(--me)"></i>本人</span><span><i style="background:var(--avg)"></i>班平均</span></div>
-    ${lineChart(labels, [{ name: '本人', color: 'var(--me)', data: me }, { name: '班平均', color: 'var(--avg)', data: avg }], { floor: 0 })}
-  </div><div class="card"><h2>班排名走勢 <span class="muted">（越上面越好）</span></h2>
+  const rs = ex.map(e => { const r = schoolRange(e); return r && r.tot ? r : null; });
+  const rows = ex.slice().reverse().map(e => {
+    const r = schoolRange(e);
+    return `<tr><td class="k">${esc(e.label)}</td><td><b>${num(e.rank['班排名']) ?? '–'}</b></td>
+      <td>${r ? (r.exact ? r.lo : r.lo + '～' + r.hi) + (r.tot ? `<span class="muted">／${r.tot}</span>` : '') : '<span class="muted">待上傳</span>'}</td>
+      <td>${r && r.tot ? '前 ' + pctText(r) : '–'}</td></tr>`;
+  }).join('');
+  return `<div class="card"><h2>班排名走勢 <span class="muted">（越上面越好）</span></h2>
     ${cr.some(v => v != null) ? lineChart(labels, [{ name: '班排名', color: 'var(--me)', data: cr }], { invert: true, floor: 1, int: true }) : '<p class="muted">還沒有資料</p>'}
-  </div>${sr.some(v => v != null) ? `<div class="card"><h2>全校排名走勢 <span class="muted">（越上面越好）</span></h2>
-    ${lineChart(labels, [{ name: '全校排名', color: 'var(--me)', data: sr }], { invert: true, floor: 1, int: true })}</div>` : ''}`;
+  </div><div class="card"><h2>全校排名走勢 <span class="muted">（全校前幾 %，越上面越好）</span></h2>
+    ${rangeChart(labels, rs)}
+    <p class="muted">學校只公布總分分布，所以全校名次是區間；淺色條是可能範圍，圓點是中間值。用百分比比較，全校人數不同也能比。</p>
+  </div><div class="card"><h2>每次段考排名</h2><table>
+    <tr><th></th><th>班排名</th><th>全校名次</th><th>全校百分比</th></tr>${rows}</table></div>`;
 }
 
 function photosCard() {
@@ -232,7 +279,7 @@ function openUpload() {
   const f = dialog(`<h2>拍照上傳</h2>
     <label>照片種類</label><select name="kind">
       <option value="成績單">成績單（班排名）</option>
-      <option value="全校排名">全校排名／全校成績分布</option></select>
+      <option value="全校分布">全校成績分布（推估全校排名）</option></select>
     <div id="exf">${examFields('成績單')}</div>
     <label>照片</label><input name="file" type="file" accept="image/*" required>
     <img class="preview" id="pv" hidden>
@@ -264,25 +311,11 @@ function shrink(file) {
   });
 }
 
-function openRank() {
-  if (!state.cfg.url) return openSettings();
-  const ex = exams(), last = ex[ex.length - 1];
-  dialog(`<h2>填全校排名</h2>
-    <div class="row"><div><label>學期</label><input name="sem" value="${esc(last ? last.sem : currentSem())}" required></div>
-    <div><label>第幾次段考</label><select name="n">${[1, 2, 3].map(i => `<option value="${i}" ${last && i === last.n ? 'selected' : ''}>${CN[i]}段</option>`).join('')}</select></div></div>
-    <div class="row"><div><label>全校排名</label><input name="sr" type="number" inputmode="numeric" min="1"></div>
-    <div><label>全校人數</label><input name="st" type="number" inputmode="numeric" min="1"></div></div>
-    <label>班排名（要改才填）</label><input name="cr" type="number" inputmode="numeric" min="1">`, async f => {
-    if (!f.sr.value && !f.cr.value) { toast('至少填一個名次'); return false; }
-    await api({ action: 'saveRank', sem: f.sem.value.trim(), n: +f.n.value, schoolRank: f.sr.value, schoolTotal: f.st.value, classRank: f.cr.value });
-    toast('已儲存'); refresh(true);
-  });
-}
-
 $('#bRefresh').onclick = () => refresh();
 $('#bSettings').onclick = openSettings;
 $('#bUpload').onclick = openUpload;
-$('#bRank').onclick = openRank;
+$('#tScore').onclick = () => setPage('score');
+$('#tRank').onclick = () => setPage('rank');
 render();
 refresh(true);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

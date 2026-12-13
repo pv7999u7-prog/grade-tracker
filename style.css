@@ -40,6 +40,7 @@ td.k { text-align: left; color: var(--text2); }
 nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 10px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
   background: #111e; backdrop-filter: blur(10px); border-top: 1px solid var(--line); }
 nav button, .btn { flex: 1; border: 0; border-radius: 12px; padding: 13px; font-size: 17px; background: var(--card); color: var(--text); }
+nav .tab.on { outline: 2px solid var(--me); }
 nav .primary, .btn.primary { background: var(--me); color: #fff; font-weight: 600; }
 dialog { border: 0; border-radius: 16px; background: var(--card); color: var(--text); width: min(92vw, 460px); padding: 18px; }
 dialog::backdrop { background: #000a; }
