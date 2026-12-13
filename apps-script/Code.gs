@@ -83,7 +83,9 @@ const ACTIONS = {
     const sh = sheet(T_PHOTO, PHOTO_HEAD);
     const r = findRow(T_PHOTO, x => x['檔案ID'] === b.fileId);
     if (!r) throw new Error('找不到照片');
-    sh.getRange(r, 7, 1, 3).setValues([[b.status, b.note || '', new Date()]]);
+    sh.getRange(r, 7).setValue(b.status);
+    if (b.note !== undefined) sh.getRange(r, 8).setValue(b.note);
+    sh.getRange(r, 9).setValue(new Date());
     return {};
   },
 
@@ -116,24 +118,31 @@ const ACTIONS = {
   // 全校總分分布表：建一個分頁，排名分頁用公式推估全校名次區間
   saveDistribution(b) {
     const name = `${b.sem}${CN[b.n] || b.n}段全校分布`;
+    const ok = v => v !== null && v !== '' && !isNaN(Number(v));
+    const body = (b.bins || []).filter(x => x && ok(x[0]) && ok(x[1]) && ok(x[2])).map(x => [Number(x[0]), Number(x[1]), Number(x[2])]);
+    if (body.length < 5) throw new Error('分布表讀到的列數太少');
+    let subj = null;
+    if (Array.isArray(b.subjects) && b.subjects.length) {
+      const w = Math.max(...b.subjects.map(x => (x || []).length));
+      subj = b.subjects.map(x => { const r = (x || []).map(v => v == null ? '' : String(v)); while (r.length < w) r.push(''); return r; });
+    }
     let sh = ss().getSheetByName(name);
     if (sh) sh.clear(); else sh = ss().insertSheet(name);
     const head = [['總分級距下限', '人數', '累計人數']];
-    const body = b.bins.map(x => [Number(x[0]), Number(x[1]), Number(x[2])]);
     sh.getRange(1, 1, 1, 3).setValues(head).setFontWeight('bold');
     sh.getRange(2, 1, body.length, 3).setValues(body);
     sh.setFrozenRows(1);
-    if (b.subjects) {
+    if (subj) {
       sh.getRange(1, 5).setValue('各科分布（照片原文）').setFontWeight('bold');
-      sh.getRange(2, 5, b.subjects.length, b.subjects[0].length).setValues(b.subjects);
+      sh.getRange(2, 5, subj.length, subj[0].length).setValues(subj);
     }
     const r = rankRow(b.sem, b.n, {});
     const q = `'${name}'`;
     const sr = ss().getSheetByName(T_RANK);
     sr.getRange(r, 5, 1, 3).setFormulas([[
       `=MAX(${q}!C2:C)`,
-      `=G${r}-XLOOKUP(H${r},${q}!$A$2:$A,${q}!$B$2:$B,,-1)+1`,
-      `=XLOOKUP(H${r},${q}!$A$2:$A,${q}!$C$2:$C,,-1)`]]);
+      `=IF(H${r}="","",G${r}-XLOOKUP(H${r},${q}!$A$2:$A,${q}!$B$2:$B,,-1)+1)`,
+      `=IF(H${r}="","",XLOOKUP(H${r},${q}!$A$2:$A,${q}!$C$2:$C,,-1))`]]);
     return { tab: name };
   },
 };
@@ -146,9 +155,10 @@ function rankRow(sem, n, f) {
   let r = findRow(T_RANK, x => same(x, sem, n));
   if (!r) {
     r = sh.getLastRow() + 1;
-    const q = (col, type) => `=SUMIFS(段考成績!$${col}:$${col},段考成績!$A:$A,$A${r},段考成績!$B:$B,$B${r},段考成績!$C:$C,"${type}")`;
+    const c = type => `段考成績!$A:$A,$A${r},段考成績!$B:$B,$B${r},段考成績!$C:$C,"${type}"`;
+    const q = (col, type) => `=IF(COUNTIFS(${c(type)})=0,"",SUMIFS(段考成績!$${col}:$${col},${c(type)}))`;
     sh.getRange(r, 1, 1, 11).setValues([[sem, String(n), '', '', '', '', '',
-      q('L', STUDENT), q('M', STUDENT), q('M', '班平均'), `=I${r}-J${r}`]]);
+      q('L', STUDENT), q('M', STUDENT), q('M', '班平均'), `=IF(OR(I${r}="",J${r}=""),"",I${r}-J${r})`]]);
     sh.getRange(r, 8, 1, 4).setNumberFormat('0.0');
   }
   const col = { 班排名: 3, 全校排名: 4, 全校人數: 5, 備註: 12 };

@@ -20,6 +20,7 @@ function toast(msg, ms = 2500) {
 }
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const num = v => (v === '' || v == null || isNaN(+v)) ? null : +v;
+const pos = v => { const n = num(v); return n ? n : null; }; // 公式查無資料時是 0，當成沒有
 const f1 = v => v == null ? '–' : (Math.round(v * 10) / 10).toFixed(1);
 
 async function refresh(quiet) {
@@ -61,7 +62,7 @@ function render() {
   if (!state.cfg.url) { m.innerHTML = '<div class="card">請先按右上角 ⚙ 設定網址與密碼。</div>'; return; }
   if (!state.data) { m.innerHTML = '<p class="muted">載入中…</p>'; return; }
   const ex = exams();
-  if (!ex.length) { m.innerHTML = '<div class="card">還沒有成績，按下方「拍照上傳」開始。</div>' + photosCard(); return; }
+  if (!ex.length) { m.innerHTML = '<div class="card">還沒有成績，按下方「拍照上傳」開始。</div>' + photosCard(); bindRetry(m); return; }
   const cur = ex.find(e => e.label === state.sel) || ex[ex.length - 1];
   state.sel = cur.label;
   m.innerHTML = `
@@ -72,13 +73,14 @@ function render() {
     ${photosCard()}
     <p class="muted" style="text-align:center">${state.data.sheetUrl ? `<a href="${esc(state.data.sheetUrl)}" style="color:var(--text2)">開啟試算表</a>` : ''}</p>`;
   m.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => { state.sel = b.dataset.sel; render(); });
-  m.querySelectorAll('[data-retry]').forEach(b => b.onclick = () => retry(b.dataset.retry));
+  bindRetry(m);
   bindTips(m);
 }
+const bindRetry = m => m.querySelectorAll('[data-retry]').forEach(b => b.onclick = () => retry(b.dataset.retry));
 
 function heroCard(e) {
-  const me = num(e.rank['總平均']) ?? num(e.me['總平均']);
-  const avg = num(e.rank['班平均總平均']) ?? num(e.avg['總平均']);
+  const me = pos(e.rank['總平均']) ?? num(e.me['總平均']);
+  const avg = pos(e.rank['班平均總平均']) ?? num(e.avg['總平均']);
   const diff = me != null && avg != null ? me - avg : null;
   const school = num(e.rank['全校排名']);
   const lo = num(e.rank['全校估計最前']), hi = num(e.rank['全校估計最後']), tot = num(e.rank['全校人數']);
@@ -112,6 +114,7 @@ function subjectCard(e) {
 function lineChart(labels, series, opt = {}) {
   const W = 340, H = 170, L = 34, R = 40, T = 14, B = 26;
   const vals = series.flatMap(s => s.data).filter(v => v != null);
+  if (!vals.length) return '<p class="muted">還沒有資料</p>';
   let lo = Math.min(...vals), hi = Math.max(...vals);
   if (opt.min != null) lo = Math.min(lo, opt.min);
   const pad = Math.max((hi - lo) * 0.15, 2); lo = Math.max(opt.floor ?? -Infinity, lo - pad); hi += pad;
@@ -133,8 +136,8 @@ function lineChart(labels, series, opt = {}) {
 
 function trendCard(ex) {
   const labels = ex.map(e => e.sem.slice(-1) + (CN[e.n] || e.n));
-  const me = ex.map(e => num(e.rank['總平均']) ?? num(e.me['總平均']));
-  const avg = ex.map(e => num(e.rank['班平均總平均']) ?? num(e.avg['總平均']));
+  const me = ex.map(e => pos(e.rank['總平均']) ?? num(e.me['總平均']));
+  const avg = ex.map(e => pos(e.rank['班平均總平均']) ?? num(e.avg['總平均']));
   const cr = ex.map(e => num(e.rank['班排名']));
   const sr = ex.map(e => num(e.rank['全校排名']));
   return `<div class="card"><h2>總平均走勢</h2>
@@ -158,7 +161,7 @@ function photosCard() {
 }
 
 async function retry(fileId) {
-  try { await api({ action: 'markPhoto', fileId, status: '待辨識', note: '重新辨識' }); toast('已排入，約 10 分鐘內處理'); refresh(true); }
+  try { await api({ action: 'markPhoto', fileId, status: '待辨識' }); toast('已排入，約 10 分鐘內處理'); refresh(true); }
   catch (e) { toast('失敗：' + e.message); }
 }
 
@@ -181,15 +184,15 @@ document.addEventListener('click', () => { $('#tip').hidden = true; });
 // ---- 對話框 ----
 function dialog(html, onSubmit) {
   const dlg = $('#dlg'), f = $('#dlgForm');
-  f.innerHTML = html + `<div class="acts"><button class="btn" value="cancel" formnovalidate>取消</button><button class="btn primary" value="ok" id="dOk">確定</button></div>`;
+  f.innerHTML = html + `<div class="acts"><button type="button" class="btn" id="dCancel">取消</button><button class="btn primary" value="ok" id="dOk">確定</button></div>`;
   f.onsubmit = async ev => {
-    if (ev.submitter && ev.submitter.value === 'cancel') return;
     ev.preventDefault();
     const ok = $('#dOk'); ok.disabled = true; ok.textContent = '處理中…';
     try { if (await onSubmit(f) !== false) dlg.close(); }
     catch (e) { toast('失敗：' + e.message, 4000); }
     ok.disabled = false; ok.textContent = '確定';
   };
+  $('#dCancel').onclick = () => dlg.close();
   dlg.showModal();
   return f;
 }

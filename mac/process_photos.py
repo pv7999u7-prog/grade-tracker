@@ -4,7 +4,7 @@
 設定檔 ../_local/config.json：{"url": "Apps Script 網址", "key": "密碼"}
 紀錄：~/Library/Logs/com.hank.grade-photos.log
 """
-import base64, json, re, subprocess, sys, tempfile, time, urllib.request
+import base64, json, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,10 +34,10 @@ def ask_claude(img: Path, item: dict) -> dict:
                        input=prompt, capture_output=True, text=True, timeout=600, cwd=img.parent)
     if r.returncode != 0:
         raise RuntimeError("claude 執行失敗：" + (r.stderr or r.stdout)[-300:])
-    m = re.search(r"\{.*\}", r.stdout, re.S)
-    if not m:
+    i = r.stdout.find("{")
+    if i < 0:
         raise RuntimeError("沒有回傳 JSON：" + r.stdout[-200:])
-    return json.loads(m.group(0))
+    return json.JSONDecoder().raw_decode(r.stdout[i:])[0]
 
 
 def check_exam(d: dict) -> str:
@@ -48,8 +48,11 @@ def check_exam(d: dict) -> str:
         total = me["國文"] + me["英語"] + me["數學"] + me["生物"] + soc
     except (KeyError, TypeError):
         return "各科分數不完整，請檢查"
-    shown = d.get("總分")
-    if shown is not None and abs(total - float(shown)) > 0.15:
+    try:
+        shown = float(d.get("總分"))
+    except (TypeError, ValueError):
+        return ""
+    if abs(total - shown) > 0.15:
         return f"⚠ 算出總分 {total:.1f} 和照片 {shown} 不同，請檢查"
     return ""
 
