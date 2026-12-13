@@ -109,7 +109,7 @@ function subjectCard(e) {
     if (a == null && b == null) return '';
     const d = a != null && b != null ? a - b : null;
     const sub = ['地理', '歷史', '公民'].includes(s);
-    return `<tr><td class="k">${sub ? '　　・' : ''}${s}</td><td><b>${f1(a)}</b></td><td>${f1(b)}</td>
+    return `<tr><td class="k">${sub ? '　↳ ' : ''}${s}</td><td><b>${f1(a)}</b></td><td>${f1(b)}</td>
       <td class="${d == null ? '' : d >= 0 ? 'up' : 'down'}">${d == null ? '' : (d >= 0 ? '+' : '−') + f1(Math.abs(d))}</td></tr>`;
   }).join('');
   return `<div class="card"><h2>各科成績</h2><table>
@@ -280,7 +280,6 @@ function openSettings() {
 function openUpload() {
   if (!state.cfg.url) return openSettings();
   const f = dialog(`<h2>拍照上傳</h2>
-    <label>學生</label><select name="student">${STUDENTS.map(s => `<option ${s === state.student ? 'selected' : ''}>${s}</option>`).join('')}</select>
     <label>照片種類</label><select name="kind">
       <option value="成績單">成績單（班排名）</option>
       <option value="全校分布">全校成績分布（推估全校排名）</option></select>
@@ -291,8 +290,8 @@ function openUpload() {
     const file = f.file.files[0];
     if (!file) { toast('請選照片'); return false; }
     const data = await shrink(file);
-    await api({ action: 'upload', student: f.student.value, kind: f.kind.value, sem: f.sem.value.trim(), n: +f.n.value, note: f.note.value.trim(), mime: 'image/jpeg', data });
-    toast(`已上傳（${f.student.value}），Mac mini 辨識中（約 1～2 分鐘）`, 3500);
+    await api({ action: 'upload', student: state.student, kind: f.kind.value, sem: f.sem.value.trim(), n: +f.n.value, note: f.note.value.trim(), mime: 'image/jpeg', data });
+    toast(`已上傳（${state.student}），Mac mini 辨識中（約 1～2 分鐘）`, 3500);
     refresh(true); watchPending();
   });
   f.kind.onchange = () => { $('#exf').innerHTML = examFields(f.kind.value); };
