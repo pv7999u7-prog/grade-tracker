@@ -322,10 +322,11 @@ function switchStudent(name) {
   localStorage.setItem(LS_STU, state.student);
   state.data = null; state.sel = null;
   try { state.data = JSON.parse(localStorage.getItem(cacheKey())); } catch (e) { state.data = null; }
-  render(); refresh(true);
+  syncStu(); render(); refresh(true);
 }
-$('#bStudent').value = state.student;
-$('#bStudent').onchange = () => switchStudent($('#bStudent').value);
+function syncStu() { document.querySelectorAll('[data-stu]').forEach(b => b.classList.toggle('on', b.dataset.stu === state.student)); }
+document.querySelectorAll('[data-stu]').forEach(b => b.onclick = () => { if (b.dataset.stu !== state.student) switchStudent(b.dataset.stu); });
+syncStu();
 $('#tScore').onclick = () => setPage('score');
 $('#tRank').onclick = () => setPage('rank');
 render();
