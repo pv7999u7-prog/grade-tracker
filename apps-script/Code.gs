@@ -2,14 +2,15 @@
  * 段考成績 App 的後端（綁定在成績試算表）。
  * 部署：擴充功能 → Apps Script → 貼上本檔 → 專案設定 → 指令碼屬性新增 KEY（App 與 Mac 程式共用的密碼）
  *       與 NOTIFY_TOPIC（叫醒 Mac 的私密頻道名稱，和 Mac 的 _local/config.json 相同）
- *       → 部署 → 新增部署作業 → 網頁應用程式（執行身分：我；存取權：任何人）。
+ *       → 部署 → 管理部署作業 → 編輯 → 新版本 → 部署（網址不變）。
  * 本檔不含任何成績資料，資料全部在試算表裡。
+ * 每位學生各一組分頁：威橙用「段考成績／排名」，威澈用「段考成績-威澈／排名-威澈」（第一次使用時自動建立）。
  */
-const VERSION = 2;
+const VERSION = 3;
+const STUDENTS = ['威橙', '威澈'];
 const SUBJ = ['國文', '英語', '數學', '生物', '地理', '歷史', '公民'];
 const T_SCORE = '段考成績', T_RANK = '排名', T_PHOTO = '照片';
-const STUDENT = '威橙';            // 段考成績「類型」欄的本人標記
-const PHOTO_HEAD = ['上傳時間', '種類', '學期', '次別', '檔案ID', '連結', '狀態', '說明', '辨識時間'];
+const PHOTO_HEAD = ['上傳時間', '種類', '學期', '次別', '檔案ID', '連結', '狀態', '說明', '辨識時間', '學生'];
 const CN = ['', '一', '二', '三', '四'];
 
 function doPost(e) {
@@ -29,6 +30,35 @@ function doPost(e) {
   } finally { lock.releaseLock(); }
 }
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+// 學生（沒填就當威橙，相容舊版 App）
+function who(b) {
+  const s = (b && b.student) || '威橙';
+  if (!STUDENTS.includes(s)) throw new Error('未知的學生：' + s);
+  return s;
+}
+// 每位學生的分頁名稱；威橙沿用原本的名字
+function tabsOf(st) {
+  return st === '威橙'
+    ? { score: T_SCORE, rank: T_RANK, pre: '' }
+    : { score: T_SCORE + '-' + st, rank: T_RANK + '-' + st, pre: st + '-' };
+}
+// 分頁不存在就建立，表頭直接複製威橙的表頭（不用另外猜欄位）
+function ensureTabs(st) {
+  const t = tabsOf(st);
+  if (st === '威橙') return t;
+  [[t.score, T_SCORE], [t.rank, T_RANK]].forEach(([name, base]) => {
+    if (ss().getSheetByName(name)) return;
+    const src = ss().getSheetByName(base);
+    const sh = ss().insertSheet(name);
+    if (src && src.getLastColumn() > 0) {
+      const w = src.getLastColumn();
+      sh.getRange(1, 1, 1, w).setValues(src.getRange(1, 1, 1, w).getValues()).setFontWeight('bold');
+    }
+    sh.setFrozenRows(1);
+  });
+  return t;
+}
 
 const ss = () => SpreadsheetApp.getActive();
 function sheet(name, head) {
@@ -51,10 +81,18 @@ function findRow(name, test) { const r = rows(name).find(test); return r ? r._ro
 const same = (r, sem, n) => r['學期'] === String(sem) && String(r['次別']) === String(n);
 
 const ACTIONS = {
-  read() {
+  // 預先建立某學生的分頁（預留用，沒有資料也可以）
+  ensure(b) {
+    const t = ensureTabs(who(b));
+    return { tabs: [t.score, t.rank] };
+  },
+
+  read(b) {
+    const st = who(b), t = tabsOf(st);
     return {
-      scores: rows(T_SCORE), ranks: rows(T_RANK),
-      photos: rows(T_PHOTO).slice(-30).reverse(),
+      student: st,
+      scores: rows(t.score), ranks: rows(t.rank),
+      photos: rows(T_PHOTO).filter(r => (r['學生'] || '威橙') === st).slice(-30).reverse(),
       sheetUrl: ss().getUrl(),
     };
   },
@@ -62,16 +100,20 @@ const ACTIONS = {
   // App 上傳照片：存雲端資料夾＋照片分頁記一筆「待辨識」
   upload(b) {
     if (!b.data) throw new Error('沒有照片');
+    const st = who(b);
     const blob = Utilities.newBlob(Utilities.base64Decode(b.data), b.mime || 'image/jpeg',
-      `${b.sem}-${b.n}-${b.kind}-${Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyyMMdd-HHmmss')}.jpg`);
+      `${st}-${b.sem}-${b.n}-${b.kind}-${Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyyMMdd-HHmmss')}.jpg`);
     const file = folder().createFile(blob);
     const sh = sheet(T_PHOTO, PHOTO_HEAD);
-    sh.appendRow([new Date(), b.kind, b.sem, String(b.n), file.getId(), file.getUrl(), '待辨識', b.note || '', '']);
+    if (!sh.getRange(1, 10).getValue()) sh.getRange(1, 10).setValue('學生').setFontWeight('bold');
+    sh.appendRow([new Date(), b.kind, b.sem, String(b.n), file.getId(), file.getUrl(), '待辨識', b.note || '', '', st]);
     return { fileId: file.getId(), notified: wakeMac() };
   },
 
-  // Mac 端：列出待辨識照片
-  pending() { return { items: rows(T_PHOTO).filter(r => r['狀態'] === '待辨識') }; },
+  // Mac 端：列出待辨識照片（含學生）
+  pending() {
+    return { items: rows(T_PHOTO).filter(r => r['狀態'] === '待辨識').map(r => Object.assign(r, { '學生': r['學生'] || '威橙' })) };
+  },
 
   // Mac 端：取得照片內容
   photo(b) {
@@ -92,33 +134,36 @@ const ACTIONS = {
 
   // 成績單：本人七科＋班平均＋班排名
   saveExam(b) {
-    const sh = sheet(T_SCORE);
+    const st = who(b), t = ensureTabs(st), sh = sheet(t.score);
     const write = (type, vals, src) => {
-      let r = findRow(T_SCORE, x => same(x, b.sem, b.n) && x['類型'] === type);
+      let r = findRow(t.score, x => same(x, b.sem, b.n) && x['類型'] === type);
       if (!r) r = sh.getLastRow() + 1;
       const row = [b.sem, String(b.n), type].concat(SUBJ.map(s => vals[s] === '' || vals[s] == null ? '' : Number(vals[s])));
-      if (type === STUDENT) row.push(`=ROUND((H${r}+I${r}+J${r})/3,2)`, `=D${r}+E${r}+F${r}+G${r}+K${r}`, `=L${r}/5`);
+      if (type === st) row.push(`=ROUND((H${r}+I${r}+J${r})/3,2)`, `=D${r}+E${r}+F${r}+G${r}+K${r}`, `=L${r}/5`);
       else row.push(num(vals['社會']), num(vals['總分']), num(vals['總平均']));
       row.push(src);
       sh.getRange(r, 1, 1, row.length).setValues([row]);
       sh.getRange(r, 11, 1, 3).setNumberFormat('0.0');
     };
     const src = `成績單照片（${CN[b.n] || b.n}段）`;
-    if (b.me) write(STUDENT, b.me, src);
+    if (b.me) write(st, b.me, src);
     if (b.avg) write('班平均', b.avg, src + '，學校公布值');
-    rankRow(b.sem, b.n, { 班排名: b.classRank, 備註: b.note });
+    rankRow(b.sem, b.n, { 班排名: b.classRank, 備註: b.note }, st);
     return {};
   },
 
   // 全校排名（數字）或手動修改排名
   saveRank(b) {
-    rankRow(b.sem, b.n, { 班排名: b.classRank, 全校排名: b.schoolRank, 全校人數: b.schoolTotal, 備註: b.note });
+    const st = who(b);
+    ensureTabs(st);
+    rankRow(b.sem, b.n, { 班排名: b.classRank, 全校排名: b.schoolRank, 全校人數: b.schoolTotal, 備註: b.note }, st);
     return {};
   },
 
   // 全校總分分布表：建一個分頁，排名分頁用公式推估全校名次區間
   saveDistribution(b) {
-    const name = `${b.sem}${CN[b.n] || b.n}段全校分布`;
+    const st = who(b), t = ensureTabs(st);
+    const name = `${t.pre}${b.sem}${CN[b.n] || b.n}段全校分布`;
     const ok = v => v !== null && v !== '' && !isNaN(Number(v));
     const body = (b.bins || []).filter(x => x && ok(x[0]) && ok(x[1]) && ok(x[2])).map(x => [Number(x[0]), Number(x[1]), Number(x[2])]);
     if (body.length < 5) throw new Error('分布表讀到的列數太少');
@@ -129,17 +174,16 @@ const ACTIONS = {
     }
     let sh = ss().getSheetByName(name);
     if (sh) sh.clear(); else sh = ss().insertSheet(name);
-    const head = [['總分級距下限', '人數', '累計人數']];
-    sh.getRange(1, 1, 1, 3).setValues(head).setFontWeight('bold');
+    sh.getRange(1, 1, 1, 3).setValues([['總分級距下限', '人數', '累計人數']]).setFontWeight('bold');
     sh.getRange(2, 1, body.length, 3).setValues(body);
     sh.setFrozenRows(1);
     if (subj) {
       sh.getRange(1, 5).setValue('各科分布（照片原文）').setFontWeight('bold');
       sh.getRange(2, 5, subj.length, subj[0].length).setValues(subj);
     }
-    const r = rankRow(b.sem, b.n, {});
+    const r = rankRow(b.sem, b.n, {}, st);
     const q = `'${name}'`;
-    const sr = ss().getSheetByName(T_RANK);
+    const sr = ss().getSheetByName(t.rank);
     sr.getRange(r, 5, 1, 3).setFormulas([[
       `=MAX(${q}!C2:C)`,
       `=IF(H${r}="","",G${r}-XLOOKUP(H${r},${q}!$A$2:$A,${q}!$B$2:$B,,-1)+1)`,
@@ -151,15 +195,17 @@ const ACTIONS = {
 function num(v) { return v === '' || v == null ? '' : Number(v); }
 
 // 找到或新增排名列，總分等欄位一律寫公式
-function rankRow(sem, n, f) {
-  const sh = sheet(T_RANK);
-  let r = findRow(T_RANK, x => same(x, sem, n));
+function rankRow(sem, n, f, st) {
+  const t = tabsOf(st);
+  const sh = sheet(t.rank);
+  let r = findRow(t.rank, x => same(x, sem, n));
   if (!r) {
     r = sh.getLastRow() + 1;
-    const c = type => `段考成績!$A:$A,$A${r},段考成績!$B:$B,$B${r},段考成績!$C:$C,"${type}"`;
-    const q = (col, type) => `=IF(COUNTIFS(${c(type)})=0,"",SUMIFS(段考成績!$${col}:$${col},${c(type)}))`;
+    const sc = `'${t.score}'`;
+    const c = type => `${sc}!$A:$A,$A${r},${sc}!$B:$B,$B${r},${sc}!$C:$C,"${type}"`;
+    const q = (col, type) => `=IF(COUNTIFS(${c(type)})=0,"",SUMIFS(${sc}!$${col}:$${col},${c(type)}))`;
     sh.getRange(r, 1, 1, 11).setValues([[sem, String(n), '', '', '', '', '',
-      q('L', STUDENT), q('M', STUDENT), q('M', '班平均'), `=IF(OR(I${r}="",J${r}=""),"",I${r}-J${r})`]]);
+      q('L', st), q('M', st), q('M', '班平均'), `=IF(OR(I${r}="",J${r}=""),"",I${r}-J${r})`]]);
     sh.getRange(r, 8, 1, 4).setNumberFormat('0.0');
   }
   const col = { 班排名: 3, 全校排名: 4, 全校人數: 5, 備註: 12 };

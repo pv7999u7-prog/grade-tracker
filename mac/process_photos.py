@@ -63,19 +63,20 @@ def handle(item: dict, tmp: Path):
     img.write_bytes(base64.b64decode(p["data"]))
     d = ask_claude(img, item)
     sem, n = item["學期"], item["次別"]
+    st = item.get("學生") or "威橙"  # 舊照片沒有學生欄，當作威橙
     t = d.get("type")
     if t == "成績單":
         warn = check_exam(d)
-        api("saveExam", sem=sem, n=n, me=d.get("me"), avg=d.get("avg"), classRank=d.get("班排名"),
+        api("saveExam", student=st, sem=sem, n=n, me=d.get("me"), avg=d.get("avg"), classRank=d.get("班排名"),
             note=warn or None)
-        msg = f"成績單：班排名 {d.get('班排名')}" + (f"；{warn}" if warn else "")
+        msg = f"{st}・成績單：班排名 {d.get('班排名')}" + (f"；{warn}" if warn else "")
     elif t == "全校排名":
-        api("saveRank", sem=sem, n=n, schoolRank=d.get("全校排名"), schoolTotal=d.get("全校人數"),
+        api("saveRank", student=st, sem=sem, n=n, schoolRank=d.get("全校排名"), schoolTotal=d.get("全校人數"),
             classRank=d.get("班排名"))
-        msg = f"全校排名 {d.get('全校排名')}／{d.get('全校人數') or '?'}"
+        msg = f"{st}・全校排名 {d.get('全校排名')}／{d.get('全校人數') or '?'}"
     elif t == "全校分布":
-        r = api("saveDistribution", sem=sem, n=n, bins=d["bins"], subjects=d.get("subjects"))
-        msg = f"全校總分分布已存到「{r['tab']}」，排名分頁會推估名次區間"
+        r = api("saveDistribution", student=st, sem=sem, n=n, bins=d["bins"], subjects=d.get("subjects"))
+        msg = f"{st}・全校總分分布已存到「{r['tab']}」，排名分頁會推估名次區間"
     else:
         api("markPhoto", fileId=item["檔案ID"], status="需人工", note=d.get("reason", "看不懂這張照片"))
         log("需人工", item["檔案ID"], d.get("reason"))

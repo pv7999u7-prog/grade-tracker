@@ -2,19 +2,21 @@
 // 段考成績 App：資料全在私人試算表，透過 Apps Script（密碼）讀寫。本檔不含任何成績。
 const SUBJ = ['國文', '英語', '數學', '生物', '社會', '地理', '歷史', '公民'];
 const CN = ['', '一', '二', '三', '四'];
-const LS_CFG = 'gs-cfg', LS_CACHE = 'gs-cache-v1';
+const LS_CFG = 'gs-cfg', LS_CACHE = 'gs-cache-v1', LS_STU = 'gs-student';
+const STUDENTS = ['威橙', '威澈'];
 const $ = s => document.querySelector(s);
-const state = { cfg: JSON.parse(localStorage.getItem(LS_CFG) || '{}'), data: null, sel: null, page: 'score' };
+const state = { cfg: JSON.parse(localStorage.getItem(LS_CFG) || '{}'), student: localStorage.getItem(LS_STU) || '威橙', data: null, sel: null, page: 'score' };
+const cacheKey = () => LS_CACHE + ':' + state.student;
 function setPage(p) {
   state.page = p;
   $('#tScore').classList.toggle('on', p === 'score'); $('#tRank').classList.toggle('on', p === 'rank');
   render(); scrollTo(0, 0);
 }
-try { state.data = JSON.parse(localStorage.getItem(LS_CACHE)); } catch (e) { /* 沒快取 */ }
+try { state.data = JSON.parse(localStorage.getItem(cacheKey())); } catch (e) { /* 沒快取 */ }
 
 async function api(body) {
   const res = await fetch(state.cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(Object.assign({ key: state.cfg.key }, body)) });
+    body: JSON.stringify(Object.assign({ key: state.cfg.key, student: state.student }, body)) });
   const j = await res.json();
   if (!j.ok) throw new Error(j.error || '失敗');
   return j;
@@ -32,7 +34,7 @@ async function refresh(quiet) {
   if (!state.cfg.url) { render(); if (!quiet) openSettings(); return; }
   try {
     state.data = await api({ action: 'read' });
-    localStorage.setItem(LS_CACHE, JSON.stringify(state.data));
+    localStorage.setItem(cacheKey(), JSON.stringify(state.data));
     render();
     if (!quiet) toast('已更新');
   } catch (e) { render(); toast('讀取失敗：' + e.message, 4000); }
@@ -277,6 +279,7 @@ function openSettings() {
 function openUpload() {
   if (!state.cfg.url) return openSettings();
   const f = dialog(`<h2>拍照上傳</h2>
+    <label>學生</label><select name="student">${STUDENTS.map(s => `<option ${s === state.student ? 'selected' : ''}>${s}</option>`).join('')}</select>
     <label>照片種類</label><select name="kind">
       <option value="成績單">成績單（班排名）</option>
       <option value="全校分布">全校成績分布（推估全校排名）</option></select>
@@ -287,8 +290,8 @@ function openUpload() {
     const file = f.file.files[0];
     if (!file) { toast('請選照片'); return false; }
     const data = await shrink(file);
-    await api({ action: 'upload', kind: f.kind.value, sem: f.sem.value.trim(), n: +f.n.value, note: f.note.value.trim(), mime: 'image/jpeg', data });
-    toast('已上傳，Mac mini 辨識中（約 1～2 分鐘）', 3500);
+    await api({ action: 'upload', student: f.student.value, kind: f.kind.value, sem: f.sem.value.trim(), n: +f.n.value, note: f.note.value.trim(), mime: 'image/jpeg', data });
+    toast(`已上傳（${f.student.value}），Mac mini 辨識中（約 1～2 分鐘）`, 3500);
     refresh(true); watchPending();
   });
   f.kind.onchange = () => { $('#exf').innerHTML = examFields(f.kind.value); };
@@ -314,6 +317,17 @@ function shrink(file) {
 $('#bRefresh').onclick = () => refresh();
 $('#bSettings').onclick = openSettings;
 $('#bUpload').onclick = openUpload;
+function switchStudent() {
+  const i = STUDENTS.indexOf(state.student);
+  state.student = STUDENTS[(i + 1) % STUDENTS.length];
+  localStorage.setItem(LS_STU, state.student);
+  state.data = null; state.sel = null;
+  try { state.data = JSON.parse(localStorage.getItem(cacheKey())); } catch (e) { state.data = null; }
+  $('#bStudent').textContent = state.student + ' ⇄';
+  render(); refresh(true);
+}
+$('#bStudent').onclick = switchStudent;
+$('#bStudent').textContent = state.student + ' ⇄';
 $('#tScore').onclick = () => setPage('score');
 $('#tRank').onclick = () => setPage('rank');
 render();
