@@ -1,0 +1,273 @@
+'use strict';
+// 段考成績 App：資料全在私人試算表，透過 Apps Script（密碼）讀寫。本檔不含任何成績。
+const SUBJ = ['國文', '英語', '數學', '生物', '社會', '地理', '歷史', '公民'];
+const CN = ['', '一', '二', '三', '四'];
+const LS_CFG = 'gs-cfg', LS_CACHE = 'gs-cache-v1';
+const $ = s => document.querySelector(s);
+const state = { cfg: JSON.parse(localStorage.getItem(LS_CFG) || '{}'), data: null, sel: null };
+try { state.data = JSON.parse(localStorage.getItem(LS_CACHE)); } catch (e) { /* 沒快取 */ }
+
+async function api(body) {
+  const res = await fetch(state.cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(Object.assign({ key: state.cfg.key }, body)) });
+  const j = await res.json();
+  if (!j.ok) throw new Error(j.error || '失敗');
+  return j;
+}
+function toast(msg, ms = 2500) {
+  const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg;
+  document.body.appendChild(d); setTimeout(() => d.remove(), ms);
+}
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const num = v => (v === '' || v == null || isNaN(+v)) ? null : +v;
+const f1 = v => v == null ? '–' : (Math.round(v * 10) / 10).toFixed(1);
+
+async function refresh(quiet) {
+  if (!state.cfg.url) { render(); if (!quiet) openSettings(); return; }
+  try {
+    state.data = await api({ action: 'read' });
+    localStorage.setItem(LS_CACHE, JSON.stringify(state.data));
+    render();
+    if (!quiet) toast('已更新');
+  } catch (e) { render(); toast('讀取失敗：' + e.message, 4000); }
+}
+
+// 學期排序：115上 < 115下 < 116上
+const semKey = s => parseInt(s, 10) * 2 + (String(s).includes('下') ? 1 : 0);
+function currentSem() {
+  const d = new Date(), y = d.getFullYear() - 1911, m = d.getMonth() + 1;
+  if (m >= 8) return y + '上';      // 2026/8～12 → 115上
+  if (m === 1) return y - 1 + '上'; // 2027/1 → 115上
+  return y - 1 + '下';              // 2027/2～7 → 115下
+}
+function exams() {
+  const d = state.data || {}, map = new Map();
+  const add = (sem, n) => { if (sem && n) map.set(sem + '|' + n, { sem, n: +n }); };
+  (d.scores || []).forEach(r => add(r['學期'], r['次別']));
+  (d.ranks || []).forEach(r => add(r['學期'], r['次別']));
+  return [...map.values()].sort((a, b) => semKey(a.sem) - semKey(b.sem) || a.n - b.n)
+    .map(e => {
+      const sc = (state.data.scores || []).filter(r => r['學期'] === e.sem && +r['次別'] === e.n);
+      e.me = sc.find(r => r['類型'] && r['類型'] !== '班平均') || {};
+      e.avg = sc.find(r => r['類型'] === '班平均') || {};
+      e.rank = (state.data.ranks || []).find(r => r['學期'] === e.sem && +r['次別'] === e.n) || {};
+      e.label = `${e.sem}${CN[e.n] || e.n}段`;
+      return e;
+    });
+}
+
+function render() {
+  const m = $('#main');
+  if (!state.cfg.url) { m.innerHTML = '<div class="card">請先按右上角 ⚙ 設定網址與密碼。</div>'; return; }
+  if (!state.data) { m.innerHTML = '<p class="muted">載入中…</p>'; return; }
+  const ex = exams();
+  if (!ex.length) { m.innerHTML = '<div class="card">還沒有成績，按下方「拍照上傳」開始。</div>' + photosCard(); return; }
+  const cur = ex.find(e => e.label === state.sel) || ex[ex.length - 1];
+  state.sel = cur.label;
+  m.innerHTML = `
+    <div class="seg">${ex.map(e => `<button data-sel="${esc(e.label)}" class="${e === cur ? 'on' : ''}">${esc(e.label)}</button>`).join('')}</div>
+    ${heroCard(cur)}
+    ${subjectCard(cur)}
+    ${ex.length > 1 ? trendCard(ex) : ''}
+    ${photosCard()}
+    <p class="muted" style="text-align:center">${state.data.sheetUrl ? `<a href="${esc(state.data.sheetUrl)}" style="color:var(--text2)">開啟試算表</a>` : ''}</p>`;
+  m.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => { state.sel = b.dataset.sel; render(); });
+  m.querySelectorAll('[data-retry]').forEach(b => b.onclick = () => retry(b.dataset.retry));
+  bindTips(m);
+}
+
+function heroCard(e) {
+  const me = num(e.rank['總平均']) ?? num(e.me['總平均']);
+  const avg = num(e.rank['班平均總平均']) ?? num(e.avg['總平均']);
+  const diff = me != null && avg != null ? me - avg : null;
+  const school = num(e.rank['全校排名']);
+  const lo = num(e.rank['全校估計最前']), hi = num(e.rank['全校估計最後']), tot = num(e.rank['全校人數']);
+  let sch = '<span class="muted">未公布</span>', schL = '全校排名';
+  if (school) sch = school + (tot ? `<span class="muted">／${tot}</span>` : '');
+  else if (lo && hi) { sch = `${lo}～${hi}`; schL = `全校（推估${tot ? '，共 ' + tot + ' 人' : ''}）`; }
+  return `<div class="card"><div class="hero">
+    <div><div class="n">${f1(me)}</div><div class="l">總平均</div>
+      <div class="l">班平均 ${f1(avg)} ${diff != null ? `<b class="${diff >= 0 ? 'up' : 'down'}">${diff >= 0 ? '▲' : '▼'}${f1(Math.abs(diff))}</b>` : ''}</div></div>
+    <div><div class="n">${num(e.rank['班排名']) ?? '–'}</div><div class="l">班排名</div></div>
+    <div><div class="n" style="font-size:${lo && !school ? 22 : 30}px">${sch}</div><div class="l">${schL}</div></div>
+  </div>${e.rank['備註'] ? `<p class="muted">${esc(e.rank['備註'])}</p>` : ''}</div>`;
+}
+
+function subjectCard(e) {
+  const rows = SUBJ.map(s => {
+    const a = num(e.me[s]), b = num(e.avg[s]);
+    if (a == null && b == null) return '';
+    const d = a != null && b != null ? a - b : null;
+    const sub = ['地理', '歷史', '公民'].includes(s);
+    return `<tr><td class="k">${sub ? '　' : ''}${s}</td><td><b>${f1(a)}</b></td><td>${f1(b)}</td>
+      <td class="${d == null ? '' : d >= 0 ? 'up' : 'down'}">${d == null ? '' : (d >= 0 ? '+' : '−') + f1(Math.abs(d))}</td></tr>`;
+  }).join('');
+  return `<div class="card"><h2>各科成績</h2><table>
+    <tr><th></th><th>本人</th><th>班平均</th><th>差</th></tr>${rows}
+    <tr><td class="k">總分</td><td><b>${f1(num(e.me['總分']))}</b></td><td>${f1(num(e.avg['總分']))}</td><td></td></tr>
+  </table><p class="muted">社會＝(地理＋歷史＋公民)÷3；總平均＝國英數自社五科平均</p></div>`;
+}
+
+// 折線圖：同一張只放同單位的數列（不做雙軸）
+function lineChart(labels, series, opt = {}) {
+  const W = 340, H = 170, L = 34, R = 40, T = 14, B = 26;
+  const vals = series.flatMap(s => s.data).filter(v => v != null);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (opt.min != null) lo = Math.min(lo, opt.min);
+  const pad = Math.max((hi - lo) * 0.15, 2); lo = Math.max(opt.floor ?? -Infinity, lo - pad); hi += pad;
+  const x = i => labels.length === 1 ? (L + W - R) / 2 : L + i * (W - L - R) / (labels.length - 1);
+  const y = v => opt.invert ? T + (v - lo) / (hi - lo) * (H - T - B) : H - B - (v - lo) / (hi - lo) * (H - T - B);
+  const ticks = [0, 0.5, 1].map(t => lo + t * (hi - lo));
+  let g = ticks.map(t => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="#333"/><text x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${Math.round(t)}</text>`).join('');
+  g += labels.map((l, i) => `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${esc(l)}</text>`).join('');
+  series.forEach(s => {
+    const pts = s.data.map((v, i) => v == null ? null : [x(i), y(v), v, i]).filter(Boolean);
+    g += `<polyline fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" points="${pts.map(p => p[0] + ',' + p[1]).join(' ')}"/>`;
+    g += pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="4.5" fill="${s.color}" stroke="#202020" stroke-width="2"/>
+      <circle cx="${p[0]}" cy="${p[1]}" r="16" fill="transparent" data-tip="${esc(labels[p[3]] + ' ' + s.name + '：' + (opt.int ? p[2] : f1(p[2])))}"/>`).join('');
+    const last = pts[pts.length - 1];
+    if (last) g += `<text class="lbl" x="${last[0] + 8}" y="${last[1] + 4}">${opt.int ? last[2] : f1(last[2])}</text>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" role="img">${g}</svg>`;
+}
+
+function trendCard(ex) {
+  const labels = ex.map(e => e.sem.slice(-1) + (CN[e.n] || e.n));
+  const me = ex.map(e => num(e.rank['總平均']) ?? num(e.me['總平均']));
+  const avg = ex.map(e => num(e.rank['班平均總平均']) ?? num(e.avg['總平均']));
+  const cr = ex.map(e => num(e.rank['班排名']));
+  const sr = ex.map(e => num(e.rank['全校排名']));
+  return `<div class="card"><h2>總平均走勢</h2>
+    <div class="legend"><span><i style="background:var(--me)"></i>本人</span><span><i style="background:var(--avg)"></i>班平均</span></div>
+    ${lineChart(labels, [{ name: '本人', color: 'var(--me)', data: me }, { name: '班平均', color: 'var(--avg)', data: avg }], { floor: 0 })}
+  </div><div class="card"><h2>班排名走勢 <span class="muted">（越上面越好）</span></h2>
+    ${cr.some(v => v != null) ? lineChart(labels, [{ name: '班排名', color: 'var(--me)', data: cr }], { invert: true, floor: 1, int: true }) : '<p class="muted">還沒有資料</p>'}
+  </div>${sr.some(v => v != null) ? `<div class="card"><h2>全校排名走勢 <span class="muted">（越上面越好）</span></h2>
+    ${lineChart(labels, [{ name: '全校排名', color: 'var(--me)', data: sr }], { invert: true, floor: 1, int: true })}</div>` : ''}`;
+}
+
+function photosCard() {
+  const ps = (state.data && state.data.photos) || [];
+  if (!ps.length) return '';
+  return `<div class="card"><h2>上傳紀錄</h2>${ps.slice(0, 10).map(p => `<div class="ph"><div>
+      <div>${esc(p['學期'])}${CN[p['次別']] || p['次別']}段・${esc(p['種類'])} <a href="${esc(p['連結'])}" style="color:var(--text2)">照片</a></div>
+      <div class="muted">${esc(p['上傳時間'])}${p['說明'] ? '・' + esc(p['說明']) : ''}</div>
+      ${['失敗', '需人工'].includes(p['狀態']) ? `<button data-retry="${esc(p['檔案ID'])}">重新辨識</button>` : ''}
+    </div><span class="st ${esc(p['狀態'])}">${esc(p['狀態'])}</span></div>`).join('')}
+    <p class="muted">照片由家裡的 Mac mini 每 10 分鐘讀一次，完成後會自動寫進試算表。</p></div>`;
+}
+
+async function retry(fileId) {
+  try { await api({ action: 'markPhoto', fileId, status: '待辨識', note: '重新辨識' }); toast('已排入，約 10 分鐘內處理'); refresh(true); }
+  catch (e) { toast('失敗：' + e.message); }
+}
+
+function bindTips(root) {
+  const tip = $('#tip');
+  root.querySelectorAll('[data-tip]').forEach(el => {
+    const show = ev => {
+      const r = el.getBoundingClientRect();
+      tip.textContent = el.dataset.tip; tip.hidden = false;
+      tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2)) + 'px';
+      tip.style.top = (r.top - 34) + 'px';
+      ev.stopPropagation();
+    };
+    el.addEventListener('pointerenter', show); el.addEventListener('click', show);
+    el.addEventListener('pointerleave', () => tip.hidden = true);
+  });
+}
+document.addEventListener('click', () => { $('#tip').hidden = true; });
+
+// ---- 對話框 ----
+function dialog(html, onSubmit) {
+  const dlg = $('#dlg'), f = $('#dlgForm');
+  f.innerHTML = html + `<div class="acts"><button class="btn" value="cancel" formnovalidate>取消</button><button class="btn primary" value="ok" id="dOk">確定</button></div>`;
+  f.onsubmit = async ev => {
+    if (ev.submitter && ev.submitter.value === 'cancel') return;
+    ev.preventDefault();
+    const ok = $('#dOk'); ok.disabled = true; ok.textContent = '處理中…';
+    try { if (await onSubmit(f) !== false) dlg.close(); }
+    catch (e) { toast('失敗：' + e.message, 4000); }
+    ok.disabled = false; ok.textContent = '確定';
+  };
+  dlg.showModal();
+  return f;
+}
+function examFields(kind) {
+  const ex = exams(), last = ex[ex.length - 1], sem = currentSem();
+  let n = 1;
+  if (last && last.sem === sem) n = kind === '成績單' && num(last.rank['班排名']) ? Math.min(last.n + 1, 3) : last.n;
+  return `<div class="row"><div><label>學期</label><input name="sem" value="${esc(sem)}" required></div>
+    <div><label>第幾次段考</label><select name="n">${[1, 2, 3].map(i => `<option value="${i}" ${i === n ? 'selected' : ''}>${CN[i]}段</option>`).join('')}</select></div></div>`;
+}
+
+function openSettings() {
+  dialog(`<h2>設定</h2>
+    <label>Apps Script 網址</label><input name="url" value="${esc(state.cfg.url || '')}" required>
+    <label>密碼</label><input name="key" type="password" value="${esc(state.cfg.key || '')}" required>
+    <p class="muted">只存在這台裝置。</p>`, f => {
+    state.cfg = { url: f.url.value.trim(), key: f.key.value.trim() };
+    localStorage.setItem(LS_CFG, JSON.stringify(state.cfg));
+    refresh();
+  });
+}
+
+function openUpload() {
+  if (!state.cfg.url) return openSettings();
+  const f = dialog(`<h2>拍照上傳</h2>
+    <label>照片種類</label><select name="kind">
+      <option value="成績單">成績單（班排名）</option>
+      <option value="全校排名">全校排名／全校成績分布</option></select>
+    <div id="exf">${examFields('成績單')}</div>
+    <label>照片</label><input name="file" type="file" accept="image/*" required>
+    <img class="preview" id="pv" hidden>
+    <label>備註（可空白）</label><input name="note">`, async f => {
+    const file = f.file.files[0];
+    if (!file) { toast('請選照片'); return false; }
+    const data = await shrink(file);
+    await api({ action: 'upload', kind: f.kind.value, sem: f.sem.value.trim(), n: +f.n.value, note: f.note.value.trim(), mime: 'image/jpeg', data });
+    toast('已上傳，Mac mini 約 10 分鐘內會辨識', 3500);
+    refresh(true);
+  });
+  f.kind.onchange = () => { $('#exf').innerHTML = examFields(f.kind.value); };
+  f.file.onchange = () => { const fl = f.file.files[0]; if (fl) { const p = $('#pv'); p.src = URL.createObjectURL(fl); p.hidden = false; } };
+}
+
+// 縮到長邊 2000px 的 JPEG，回傳 base64
+function shrink(file) {
+  return new Promise((ok, bad) => {
+    const img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, 2000 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      ok(c.toDataURL('image/jpeg', 0.88).split(',')[1]);
+    };
+    img.onerror = () => bad(new Error('讀不到照片'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+function openRank() {
+  if (!state.cfg.url) return openSettings();
+  const ex = exams(), last = ex[ex.length - 1];
+  dialog(`<h2>填全校排名</h2>
+    <div class="row"><div><label>學期</label><input name="sem" value="${esc(last ? last.sem : currentSem())}" required></div>
+    <div><label>第幾次段考</label><select name="n">${[1, 2, 3].map(i => `<option value="${i}" ${last && i === last.n ? 'selected' : ''}>${CN[i]}段</option>`).join('')}</select></div></div>
+    <div class="row"><div><label>全校排名</label><input name="sr" type="number" inputmode="numeric" min="1"></div>
+    <div><label>全校人數</label><input name="st" type="number" inputmode="numeric" min="1"></div></div>
+    <label>班排名（要改才填）</label><input name="cr" type="number" inputmode="numeric" min="1">`, async f => {
+    if (!f.sr.value && !f.cr.value) { toast('至少填一個名次'); return false; }
+    await api({ action: 'saveRank', sem: f.sem.value.trim(), n: +f.n.value, schoolRank: f.sr.value, schoolTotal: f.st.value, classRank: f.cr.value });
+    toast('已儲存'); refresh(true);
+  });
+}
+
+$('#bRefresh').onclick = () => refresh();
+$('#bSettings').onclick = openSettings;
+$('#bUpload').onclick = openUpload;
+$('#bRank').onclick = openRank;
+render();
+refresh(true);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

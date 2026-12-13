@@ -1,0 +1,52 @@
+:root {
+  --bg: #111; --surface: #191919; --card: #202020; --line: #333;
+  --text: #efefef; --text2: #9c9c9c;
+  --me: #338ced; --avg: #e76624; --good: #0aac23; --bad: #eb6263;
+  font-family: -apple-system, "PingFang TC", "Noto Sans TC", sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-size: 17px;
+  padding: env(safe-area-inset-top) 0 calc(80px + env(safe-area-inset-bottom)); }
+header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 17px; margin: 0 0 10px; }
+.hbtn button { background: none; border: 0; color: var(--text); font-size: 22px; padding: 4px 8px; }
+main { padding: 0 12px; max-width: 760px; margin: 0 auto; }
+.card { background: var(--card); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+.muted { color: var(--text2); font-size: 14px; }
+.hero { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+.hero .n { font-size: 30px; font-weight: 700; }
+.hero .l { font-size: 13px; color: var(--text2); }
+.up { color: var(--good); } .down { color: var(--bad); }
+.legend { display: flex; gap: 14px; font-size: 13px; color: var(--text2); margin-bottom: 4px; }
+.legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+svg { width: 100%; height: auto; display: block; }
+svg text { fill: var(--text2); font-size: 12px; }
+svg .lbl { fill: var(--text); font-size: 13px; font-weight: 600; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { padding: 6px 4px; text-align: center; border-bottom: 1px solid var(--line); }
+th { color: var(--text2); font-weight: 500; font-size: 13px; }
+td.k { text-align: left; color: var(--text2); }
+.seg { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 10px; }
+.seg button { flex: none; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 18px; padding: 6px 12px; font-size: 14px; }
+.seg button.on { background: var(--me); border-color: var(--me); }
+.ph { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.ph:last-child { border: 0; }
+.st { flex: none; align-self: flex-start; border-radius: 8px; padding: 2px 8px; font-size: 13px; }
+.st.完成 { background: #0aac2333; color: var(--good); }
+.st.待辨識 { background: #fbb31533; color: #fbb315; }
+.st.失敗, .st.需人工 { background: #eb626333; color: var(--bad); }
+.ph button { background: none; border: 1px solid var(--line); color: var(--text); border-radius: 8px; font-size: 13px; padding: 2px 8px; margin-top: 4px; }
+nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 10px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  background: #111e; backdrop-filter: blur(10px); border-top: 1px solid var(--line); }
+nav button, .btn { flex: 1; border: 0; border-radius: 12px; padding: 13px; font-size: 17px; background: var(--card); color: var(--text); }
+nav .primary, .btn.primary { background: var(--me); color: #fff; font-weight: 600; }
+dialog { border: 0; border-radius: 16px; background: var(--card); color: var(--text); width: min(92vw, 460px); padding: 18px; }
+dialog::backdrop { background: #000a; }
+label { display: block; font-size: 14px; color: var(--text2); margin: 10px 0 4px; }
+input, select { width: 100%; font-size: 17px; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text); }
+.row { display: flex; gap: 8px; } .row > * { flex: 1; }
+.acts { display: flex; gap: 8px; margin-top: 16px; }
+.preview { max-width: 100%; max-height: 240px; border-radius: 10px; margin-top: 8px; }
+.tip { position: fixed; z-index: 9; background: #000d; color: #fff; padding: 6px 10px; border-radius: 8px; font-size: 14px; pointer-events: none; white-space: nowrap; }
+.toast { position: fixed; left: 50%; top: 20px; transform: translateX(-50%); background: #333; padding: 10px 16px; border-radius: 10px; z-index: 10; }

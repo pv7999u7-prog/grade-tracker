@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Mac mini 定時執行：把 App 上傳的「待辨識」照片交給 Claude 讀，結果寫回試算表。
+
+設定檔 ../_local/config.json：{"url": "Apps Script 網址", "key": "密碼"}
+紀錄：~/Library/Logs/com.hank.grade-photos.log
+"""
+import base64, json, re, subprocess, sys, tempfile, time, urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CFG = json.loads((ROOT / "_local" / "config.json").read_text())
+CLAUDE = str(Path.home() / ".local" / "bin" / "claude")
+PROMPT = (Path(__file__).parent / "prompt.md").read_text()
+SUBJ = ["國文", "英語", "數學", "生物", "地理", "歷史", "公民"]
+
+
+def log(*a):
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), *a, flush=True)
+
+
+def api(action, **kw):
+    body = json.dumps({"key": CFG["key"], "action": action, **kw}).encode()
+    req = urllib.request.Request(CFG["url"], data=body, headers={"Content-Type": "text/plain;charset=utf-8"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        j = json.loads(r.read().decode())
+    if not j.get("ok"):
+        raise RuntimeError(j.get("error", "失敗"))
+    return j
+
+
+def ask_claude(img: Path, item: dict) -> dict:
+    prompt = PROMPT.format(path=img, kind=item["種類"], sem=item["學期"], n=item["次別"], note=item.get("說明", ""))
+    r = subprocess.run([CLAUDE, "-p", "--allowedTools", "Read", "--add-dir", str(img.parent)],
+                       input=prompt, capture_output=True, text=True, timeout=600, cwd=img.parent)
+    if r.returncode != 0:
+        raise RuntimeError("claude 執行失敗：" + (r.stderr or r.stdout)[-300:])
+    m = re.search(r"\{.*\}", r.stdout, re.S)
+    if not m:
+        raise RuntimeError("沒有回傳 JSON：" + r.stdout[-200:])
+    return json.loads(m.group(0))
+
+
+def check_exam(d: dict) -> str:
+    """用照片上的總分核對讀到的各科，不符就在說明提醒。"""
+    me = d.get("me") or {}
+    try:
+        soc = (me["地理"] + me["歷史"] + me["公民"]) / 3
+        total = me["國文"] + me["英語"] + me["數學"] + me["生物"] + soc
+    except (KeyError, TypeError):
+        return "各科分數不完整，請檢查"
+    shown = d.get("總分")
+    if shown is not None and abs(total - float(shown)) > 0.15:
+        return f"⚠ 算出總分 {total:.1f} 和照片 {shown} 不同，請檢查"
+    return ""
+
+
+def handle(item: dict, tmp: Path):
+    p = api("photo", fileId=item["檔案ID"])
+    img = tmp / f"{item['檔案ID']}.jpg"
+    img.write_bytes(base64.b64decode(p["data"]))
+    d = ask_claude(img, item)
+    sem, n = item["學期"], item["次別"]
+    t = d.get("type")
+    if t == "成績單":
+        warn = check_exam(d)
+        api("saveExam", sem=sem, n=n, me=d.get("me"), avg=d.get("avg"), classRank=d.get("班排名"),
+            note=warn or None)
+        msg = f"成績單：班排名 {d.get('班排名')}" + (f"；{warn}" if warn else "")
+    elif t == "全校排名":
+        api("saveRank", sem=sem, n=n, schoolRank=d.get("全校排名"), schoolTotal=d.get("全校人數"),
+            classRank=d.get("班排名"))
+        msg = f"全校排名 {d.get('全校排名')}／{d.get('全校人數') or '?'}"
+    elif t == "全校分布":
+        r = api("saveDistribution", sem=sem, n=n, bins=d["bins"], subjects=d.get("subjects"))
+        msg = f"全校總分分布已存到「{r['tab']}」，排名分頁會推估名次區間"
+    else:
+        api("markPhoto", fileId=item["檔案ID"], status="需人工", note=d.get("reason", "看不懂這張照片"))
+        log("需人工", item["檔案ID"], d.get("reason"))
+        return
+    api("markPhoto", fileId=item["檔案ID"], status="完成", note=msg)
+    log("完成", item["檔案ID"], msg)
+
+
+def main():
+    items = api("pending")["items"]
+    if not items:
+        return
+    log(f"待辨識 {len(items)} 張")
+    with tempfile.TemporaryDirectory(prefix="grade-photos-") as t:
+        for it in items:
+            try:
+                handle(it, Path(t))
+            except Exception as e:  # 單張失敗不影響其他張
+                log("失敗", it.get("檔案ID"), e)
+                try:
+                    api("markPhoto", fileId=it["檔案ID"], status="失敗", note=str(e)[:200])
+                except Exception:
+                    pass
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        log("錯誤", e)
+        sys.exit(1)
