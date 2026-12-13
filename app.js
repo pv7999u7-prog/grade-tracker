@@ -157,12 +157,24 @@ function photosCard() {
       <div class="muted">${esc(p['上傳時間'])}${p['說明'] ? '・' + esc(p['說明']) : ''}</div>
       ${['失敗', '需人工'].includes(p['狀態']) ? `<button data-retry="${esc(p['檔案ID'])}">重新辨識</button>` : ''}
     </div><span class="st ${esc(p['狀態'])}">${esc(p['狀態'])}</span></div>`).join('')}
-    <p class="muted">照片由家裡的 Mac mini 每 10 分鐘讀一次，完成後會自動寫進試算表。</p></div>`;
+    <p class="muted">上傳後家裡的 Mac mini 會馬上辨識（約 1～2 分鐘），完成後自動寫進試算表；Mac 關機時會等開機後補做。</p></div>`;
 }
 
 async function retry(fileId) {
-  try { await api({ action: 'markPhoto', fileId, status: '待辨識' }); toast('已排入，約 10 分鐘內處理'); refresh(true); }
+  try { await api({ action: 'markPhoto', fileId, status: '待辨識' }); toast('已送出，約 1～2 分鐘'); refresh(true); watchPending(); }
   catch (e) { toast('失敗：' + e.message); }
+}
+
+// 上傳後畫面開著時，每 20 秒重讀一次，直到沒有待辨識（最多 5 分鐘）
+let watchTimer = null;
+function watchPending(left = 15) {
+  clearTimeout(watchTimer);
+  watchTimer = setTimeout(async () => {
+    await refresh(true);
+    const busy = ((state.data && state.data.photos) || []).some(p => p['狀態'] === '待辨識');
+    if (busy && left > 1) watchPending(left - 1);
+    else if (!busy) toast('辨識完成，已更新');
+  }, 20000);
 }
 
 function bindTips(root) {
@@ -229,8 +241,8 @@ function openUpload() {
     if (!file) { toast('請選照片'); return false; }
     const data = await shrink(file);
     await api({ action: 'upload', kind: f.kind.value, sem: f.sem.value.trim(), n: +f.n.value, note: f.note.value.trim(), mime: 'image/jpeg', data });
-    toast('已上傳，Mac mini 約 10 分鐘內會辨識', 3500);
-    refresh(true);
+    toast('已上傳，Mac mini 辨識中（約 1～2 分鐘）', 3500);
+    refresh(true); watchPending();
   });
   f.kind.onchange = () => { $('#exf').innerHTML = examFields(f.kind.value); };
   f.file.onchange = () => { const fl = f.file.files[0]; if (fl) { const p = $('#pv'); p.src = URL.createObjectURL(fl); p.hidden = false; } };

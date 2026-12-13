@@ -1,10 +1,11 @@
 /**
  * 段考成績 App 的後端（綁定在成績試算表）。
  * 部署：擴充功能 → Apps Script → 貼上本檔 → 專案設定 → 指令碼屬性新增 KEY（App 與 Mac 程式共用的密碼）
+ *       與 NOTIFY_TOPIC（叫醒 Mac 的私密頻道名稱，和 Mac 的 _local/config.json 相同）
  *       → 部署 → 新增部署作業 → 網頁應用程式（執行身分：我；存取權：任何人）。
  * 本檔不含任何成績資料，資料全部在試算表裡。
  */
-const VERSION = 1;
+const VERSION = 2;
 const SUBJ = ['國文', '英語', '數學', '生物', '地理', '歷史', '公民'];
 const T_SCORE = '段考成績', T_RANK = '排名', T_PHOTO = '照片';
 const STUDENT = '威橙';            // 段考成績「類型」欄的本人標記
@@ -66,7 +67,7 @@ const ACTIONS = {
     const file = folder().createFile(blob);
     const sh = sheet(T_PHOTO, PHOTO_HEAD);
     sh.appendRow([new Date(), b.kind, b.sem, String(b.n), file.getId(), file.getUrl(), '待辨識', b.note || '', '']);
-    return { fileId: file.getId() };
+    return { fileId: file.getId(), notified: wakeMac() };
   },
 
   // Mac 端：列出待辨識照片
@@ -86,7 +87,7 @@ const ACTIONS = {
     sh.getRange(r, 7).setValue(b.status);
     if (b.note !== undefined) sh.getRange(r, 8).setValue(b.note);
     sh.getRange(r, 9).setValue(new Date());
-    return {};
+    return b.status === '待辨識' ? { notified: wakeMac() } : {};
   },
 
   // 成績單：本人七科＋班平均＋班排名
@@ -168,6 +169,16 @@ function rankRow(sem, n, f) {
     sh.getRange(r, col[k]).setValue(k === '備註' ? f[k] : Number(f[k]));
   });
   return r;
+}
+
+// 叫醒家裡的 Mac：對 ntfy 私密頻道送一個「有新照片」訊號（不含任何成績或照片內容）
+function wakeMac() {
+  const topic = PropertiesService.getScriptProperties().getProperty('NOTIFY_TOPIC');
+  if (!topic) return false;
+  try {
+    const r = UrlFetchApp.fetch('https://ntfy.sh/' + encodeURIComponent(topic), { method: 'post', payload: 'new', muteHttpExceptions: true });
+    return r.getResponseCode() < 300;
+  } catch (e) { return false; }
 }
 
 function folder() {

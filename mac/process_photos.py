@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Mac mini 定時執行：把 App 上傳的「待辨識」照片交給 Claude 讀，結果寫回試算表。
+"""把 App 上傳的「待辨識」照片交給 Claude 讀，結果寫回試算表（由 listen.py 收到上傳訊號時呼叫）。
 
-設定檔 ../_local/config.json：{"url": "Apps Script 網址", "key": "密碼"}
+設定檔 ../_local/config.json：{"url": "Apps Script 網址", "key": "密碼", "topic": "ntfy 私密頻道"}
 紀錄：~/Library/Logs/com.hank.grade-photos.log
 """
 import base64, json, subprocess, sys, tempfile, time, urllib.request

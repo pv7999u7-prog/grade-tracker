@@ -2,10 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>com.hank.grade-photos</string>
-  <key>ProgramArguments</key><array><string>/usr/bin/python3</string><string>/Users/hank/AI_Tool/Claude/weicheng-grades/mac/process_photos.py</string></array>
+  <key>ProgramArguments</key><array><string>/usr/bin/python3</string><string>/Users/hank/AI_Tool/Claude/weicheng-grades/mac/listen.py</string></array>
   <key>WorkingDirectory</key><string>/Users/hank/AI_Tool/Claude/weicheng-grades/mac</string>
   <key>EnvironmentVariables</key><dict><key>PATH</key><string>/Users/hank/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string><key>HOME</key><string>/Users/hank</string><key>LANG</key><string>zh_TW.UTF-8</string></dict>
-  <key>StartInterval</key><integer>600</integer>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
   <key>StandardOutPath</key><string>/Users/hank/Library/Logs/com.hank.grade-photos.log</string>
   <key>StandardErrorPath</key><string>/Users/hank/Library/Logs/com.hank.grade-photos.log</string>
 </dict></plist>
