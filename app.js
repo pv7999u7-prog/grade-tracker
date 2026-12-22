@@ -284,18 +284,25 @@ function openUpload() {
       <option value="成績單">成績單（班排名）</option>
       <option value="全校分布">全校成績分布（推估全校排名）</option></select>
     <div id="exf">${examFields('成績單')}</div>
-    <label>照片</label><input name="file" type="file" accept="image/*" required>
-    <img class="preview" id="pv" hidden>
+    <label>照片（可一次選多張）</label><input name="file" type="file" accept="image/*" multiple required>
+    <div id="pvs" class="pvs"></div>
     <label>備註（可空白）</label><input name="note">`, async f => {
-    const file = f.file.files[0];
-    if (!file) { toast('請選照片'); return false; }
-    const data = await shrink(file);
-    await api({ action: 'upload', student: state.student, kind: f.kind.value, sem: f.sem.value.trim(), n: +f.n.value, note: f.note.value.trim(), mime: 'image/jpeg', data });
-    toast(`已上傳（${state.student}），Mac mini 辨識中（約 1～2 分鐘）`, 3500);
+    const files = Array.from(f.file.files || []);
+    if (!files.length) { toast('請選照片'); return false; }
+    const meta = { student: state.student, kind: f.kind.value, sem: f.sem.value.trim(), n: +f.n.value, note: f.note.value.trim() };
+    for (let i = 0; i < files.length; i++) {
+      $('#dOk').textContent = `上傳中 ${i + 1}/${files.length}…`;
+      const data = await shrink(files[i]);
+      await api({ action: 'upload', ...meta, mime: 'image/jpeg', data });
+    }
+    toast(`已上傳 ${files.length} 張（${state.student}），Mac mini 辨識中（約 1～2 分鐘）`, 3500);
     refresh(true); watchPending();
   });
   f.kind.onchange = () => { $('#exf').innerHTML = examFields(f.kind.value); };
-  f.file.onchange = () => { const fl = f.file.files[0]; if (fl) { const p = $('#pv'); p.src = URL.createObjectURL(fl); p.hidden = false; } };
+  f.file.onchange = () => {
+    const box = $('#pvs'); box.innerHTML = '';
+    Array.from(f.file.files || []).forEach(fl => { const img = document.createElement('img'); img.className = 'preview'; img.src = URL.createObjectURL(fl); box.appendChild(img); });
+  };
 }
 
 // 縮到長邊 2000px 的 JPEG，回傳 base64

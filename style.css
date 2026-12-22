@@ -51,3 +51,6 @@ input, select { width: 100%; font-size: 17px; padding: 10px; border-radius: 10px
 .preview { max-width: 100%; max-height: 240px; border-radius: 10px; margin-top: 8px; }
 .tip { position: fixed; z-index: 9; background: #000d; color: #fff; padding: 6px 10px; border-radius: 8px; font-size: 14px; pointer-events: none; white-space: nowrap; }
 .toast { position: fixed; left: 50%; top: 20px; transform: translateX(-50%); background: #333; padding: 10px 16px; border-radius: 10px; z-index: 10; }
+
+.pvs { display: flex; gap: 6px; flex-wrap: wrap; }
+.pvs .preview { max-height: 90px; width: auto; margin-top: 4px; }
