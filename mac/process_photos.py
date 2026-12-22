@@ -85,13 +85,59 @@ def handle(item: dict, tmp: Path):
     log("完成", item["檔案ID"], msg)
 
 
+def handle_distribution_group(items: list, tmp: Path):
+    """同一學期、同一段考的多張全校分布照片（同一張表的上下半部）：讀完一起合併，只寫一次。"""
+    bins, subjects, ok_items = {}, None, []
+    for it in items:
+        try:
+            p = api("photo", fileId=it["檔案ID"])
+            img = tmp / f"{it['檔案ID']}.jpg"
+            img.write_bytes(base64.b64decode(p["data"]))
+            d = ask_claude(img, it)
+            if d.get("type") != "全校分布":
+                api("markPhoto", fileId=it["檔案ID"], status="需人工", note=d.get("reason", "看不出是全校分布表"))
+                continue
+            for b in d["bins"]:
+                bins[int(b[0])] = int(b[1])  # 重疊的列兩張應一致，後讀的覆蓋前讀的
+            subjects = subjects or d.get("subjects")
+            ok_items.append(it)
+        except Exception as e:
+            log("失敗", it.get("檔案ID"), e)
+            api("markPhoto", fileId=it["檔案ID"], status="失敗", note=str(e)[:200])
+    if not ok_items:
+        return
+    cum, rows = 0, []
+    for score in sorted(bins, reverse=True):
+        cum += bins[score]
+        rows.append([score, bins[score], cum])
+    first = ok_items[0]
+    r = api("saveDistribution", student=first.get("學生") or "威橙", sem=first["學期"], n=first["次別"],
+            bins=rows, subjects=subjects)
+    msg = f"全校總分分布已合併 {len(ok_items)} 張存到「{r['tab']}」（{len(rows)} 級距，累計 {cum} 人）"
+    for it in ok_items:
+        api("markPhoto", fileId=it["檔案ID"], status="完成", note=msg)
+    log("完成（合併）", len(ok_items), msg)
+
+
 def main():
     items = api("pending")["items"]
     if not items:
         return
     log(f"待辨識 {len(items)} 張")
+    dist_groups, others = {}, []
+    for it in items:
+        if it.get("種類") == "全校分布":
+            key = (it.get("學生") or "威橙", it["學期"], it["次別"])
+            dist_groups.setdefault(key, []).append(it)
+        else:
+            others.append(it)
     with tempfile.TemporaryDirectory(prefix="grade-photos-") as t:
-        for it in items:
+        for group in dist_groups.values():
+            try:
+                handle_distribution_group(group, Path(t))
+            except Exception as e:
+                log("失敗（全校分布）", e)
+        for it in others:
             try:
                 handle(it, Path(t))
             except Exception as e:  # 單張失敗不影響其他張
