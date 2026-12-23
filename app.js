@@ -88,6 +88,7 @@ const bindRetry = m => m.querySelectorAll('[data-retry]').forEach(b => b.onclick
 
 function heroCard(e) {
   const me = pos(e.rank['總平均']) ?? num(e.me['總平均']);
+  const tot = pos(e.rank['總分']) ?? num(e.me['總分']);
   const avg = pos(e.rank['班平均總平均']) ?? num(e.avg['總平均']);
   const diff = me != null && avg != null ? me - avg : null;
   const sr = schoolRange(e);
@@ -97,6 +98,7 @@ function heroCard(e) {
   if (sr) { sch = sr.exact ? String(sr.lo) : `${sr.lo}～${sr.hi}`; schL = sr.tot ? `全校前 ${pctText(sr)}` : '全校排名'; }
   return `<div class="card"><div class="hero">
     <div><div class="n">${f1(me)}</div><div class="l">總平均</div>
+      <div class="tot">總分 <b>${f1(tot)}</b></div>
       <div class="l">班平均 ${f1(avg)} ${diff != null ? `<b class="${diff >= 0 ? 'up' : 'down'}">${diff >= 0 ? '▲' : '▼'}${f1(Math.abs(diff))}</b>` : ''}</div></div>
     <div><div class="n">${num(e.rank['班排名']) ?? '–'}</div><div class="l">班排名</div></div>
     <div><div class="n" style="font-size:${lo && !school ? 22 : 30}px;white-space:nowrap">${sch}</div><div class="l">${schL}</div></div>
