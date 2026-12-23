@@ -93,16 +93,21 @@ function heroCard(e) {
   const diff = me != null && avg != null ? me - avg : null;
   const sr = schoolRange(e);
   const school = sr && sr.exact;
-  const lo = sr && sr.lo;
   let sch = '<span class="muted" style="font-size:16px">待上傳分布</span>', schL = '全校排名';
   if (sr) { sch = sr.exact ? String(sr.lo) : `${sr.lo}～${sr.hi}`; schL = sr.tot ? `全校前 ${pctText(sr)}` : '全校排名'; }
-  return `<div class="card"><div class="hero">
-    <div><div class="n">${f1(me)}</div><div class="l">總平均</div>
-      <div class="tot">總分 <b>${f1(tot)}</b></div>
-      <div class="l">班平均 ${f1(avg)} ${diff != null ? `<b class="${diff >= 0 ? 'up' : 'down'}">${diff >= 0 ? '▲' : '▼'}${f1(Math.abs(diff))}</b>` : ''}</div></div>
-    <div><div class="n">${num(e.rank['班排名']) ?? '–'}</div><div class="l">班排名</div></div>
-    <div><div class="n" style="font-size:${lo && !school ? 22 : 30}px;white-space:nowrap">${sch}</div><div class="l">${schL}</div></div>
-  </div>${e.rank['備註'] ? `<p class="muted">${esc(e.rank['備註'])}</p>` : ''}</div>`;
+  // 已有全校分布時，舊的「全校排名尚未公布」備註不再顯示
+  const stale = sr && /尚未公布/.test(e.rank['備註'] || '');
+  const note = e.rank['備註'] && !stale ? `<p class="muted foot-note">${esc(e.rank['備註'])}</p>` : '';
+  return `<div class="card">
+    <div class="hero2">
+      <div class="cell"><div class="n">${f1(me)}</div><div class="l">總平均</div></div>
+      <div class="cell"><div class="n">${f1(tot)}</div><div class="l">總分</div></div>
+      <div class="cell"><div class="n">${num(e.rank['班排名']) ?? '–'}</div><div class="l">班排名</div></div>
+      <div class="cell"><div class="n" style="font-size:${sr && !school ? 26 : 30}px;white-space:nowrap">${sch}</div><div class="l">${schL}</div></div>
+    </div>
+    <div class="foot">班平均 ${f1(avg)} ${diff != null ? `<b class="${diff >= 0 ? 'up' : 'down'}">${diff >= 0 ? '▲' : '▼'}${f1(Math.abs(diff))}</b>` : ''}</div>
+    ${note}
+  </div>`;
 }
 
 function subjectCard(e) {

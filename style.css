@@ -52,7 +52,12 @@ input, select { width: 100%; font-size: 17px; padding: 10px; border-radius: 10px
 .tip { position: fixed; z-index: 9; background: #000d; color: #fff; padding: 6px 10px; border-radius: 8px; font-size: 14px; pointer-events: none; white-space: nowrap; }
 .toast { position: fixed; left: 50%; top: 20px; transform: translateX(-50%); background: #333; padding: 10px 16px; border-radius: 10px; z-index: 10; }
 
-.tot { font-size: 18px; margin-top: 6px; color: var(--text2); }
-.tot b { font-size: 26px; color: var(--text); }
+.hero2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; text-align: center; }
+.hero2 .cell { background: var(--surface); border-radius: 12px; padding: 14px 6px 12px; }
+.hero2 .n { font-size: 30px; font-weight: 700; }
+.hero2 .l { font-size: 13px; color: var(--text2); margin-top: 4px; }
+.foot { margin-top: 12px; text-align: center; color: var(--text2); font-size: 15px; }
+.foot b { font-size: 17px; }
+.foot-note { margin: 10px 0 0; text-align: center; font-size: 13px; }
 .pvs { display: flex; gap: 6px; flex-wrap: wrap; }
 .pvs .preview { max-height: 90px; width: auto; margin-top: 4px; }
